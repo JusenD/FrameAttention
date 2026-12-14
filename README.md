@@ -1,8 +1,10 @@
 <h1 align="center">Frame Attention</h1>
 <p align="center"><strong>Frame-Aware Sparse Attention for Efficient Video Diffusion</strong></p>
 <p align="center">
-  <a href="https://arxiv.org/abs/2612.16349"><img src="https://img.shields.io/badge/Arxiv-2612.16349-b31b1b.svg?logo=arXiv" alt="arXiv:2612.16349"></a>
-  <a href="https://huggingface.co/papers/2612.16349"><img src="https://img.shields.io/badge/Hugging%20Face-Papers-FFD21E.svg?logo=huggingface" alt="Hugging Face Papers"></a>
+  <a href="https://jusend.github.io/frame-attention/"><img src="assets/project-website.svg" alt="Project Website"></a><br>
+  <a href="https://arxiv.org/abs/2612.16349"><img src="https://img.shields.io/badge/Arxiv-2612.16349-b31b1b.svg?logo=arXiv" height="18" alt="arXiv:2612.16349"></a>
+  <a href="https://huggingface.co/papers/2612.16349"><img src="https://img.shields.io/badge/Hugging%20Face-Papers-FFD21E.svg?logo=huggingface" height="18" alt="Hugging Face Papers"></a>
+  <a href="https://github.com/JusenD/FrameAttention/stargazers"><img src="https://img.shields.io/github/stars/JusenD/FrameAttention" height="18" alt="GitHub stars"></a>
 </p>
 <p align="center">
   <a href="#video-comparisons">🎬 Videos</a> ·
@@ -13,6 +15,8 @@
 </p>
 
 Frame Attention computes exact attention on selected video blocks and uses shared spatial templates to reconstruct the rest. This repository provides the PyTorch/Triton forward and backward kernels.
+
+> 🌐 On our project website, you can **step through the method** and **compare videos side by side**.
 
 <a name="video-comparisons"></a>
 
