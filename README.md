@@ -11,7 +11,8 @@
   <a href="#method-overview">💡 Method</a> ·
   <a href="#quick-start">🚀 Quick start</a> ·
   <a href="#repository">🛠️ Code</a> ·
-  <a href="#performance">⚡ Benchmarks</a>
+  <a href="#performance">⚡ Benchmarks</a> ·
+  <a href="#citation">📜 Citation</a>
 </p>
 
 Frame Attention computes exact attention on selected video blocks and uses shared spatial templates to reconstruct the rest. This repository provides the PyTorch/Triton forward and backward kernels.
@@ -124,3 +125,18 @@ python -m benchmarks.bench --shape 32768 --dense
 ```
 
 Use `--shape 8192 16384 32768` for a length sweep or `--stages` for a kernel breakdown.
+
+<a name="citation"></a>
+
+## 📜 Citation
+
+If you find Frame Attention helpful for your research, please consider citing [our paper](https://arxiv.org/abs/2612.16349).
+
+```bibtex
+@article{du2026frame,
+  title={Frame Attention: Frame-Aware Sparse Attention for Efficient Video Diffusion},
+  author={Du, Jusen and Zhao, Yuyang and Cheng, Yu and Han, Song and Cai, Han},
+  journal={arXiv preprint arXiv:2612.16349},
+  year={2026}
+}
+```
