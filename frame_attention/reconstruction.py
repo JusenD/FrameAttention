@@ -308,6 +308,7 @@ class TailReconstruction(torch.autograd.Function):
     @staticmethod
     def backward(ctx, dnum, dden):
         mass, pattern, edge, prior, values = ctx.saved_tensors
+        dnum, dden = dnum.contiguous(), dden.contiguous()
         frames, spatial, regions = ctx.geometry
         batch, heads, _, width = values.shape
         dmass = torch.empty_like(mass)

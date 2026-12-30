@@ -142,7 +142,8 @@ def selected_branch(q, k, v, index, frames, spatial, regions):
 
 
 def frame_attention_reference(q, k, v, pattern, prior, projection, *, num_frames, topk,
-                              sink_mask, sink_budget=0, index=None, mass=None):
+                              sink_mask, sink_budget=0, index=None, mass=None,
+                              gate_type="projection", hidden_states=None):
     """Full forward pass. Pass `index`/`mass` to bypass routing and isolate the two branches."""
     b, h, n, d = q.shape
     frames = num_frames
@@ -162,5 +163,11 @@ def frame_attention_reference(q, k, v, pattern, prior, projection, *, num_frames
     if len(projection) == 5:
         down, up, scaling = projection[2:]
         effective = effective + (up.float() @ down.float()) * scaling
-    tail = (num / den.clamp_min(1e-6).unsqueeze(-1)) @ effective.T + bias.float()
-    return sel + tail
+    tail = num / den.clamp_min(1e-6).unsqueeze(-1)
+    if gate_type == "sigmoid":
+        logits = torch.einsum("bnc,hc->bhn", hidden_states.float(), effective)
+        gate = (logits + bias.float()[None, :, None]).sigmoid().unsqueeze(-1)
+        return gate * sel + (1 - gate) * tail
+    if gate_type != "projection":
+        raise ValueError(f"unknown gate type {gate_type!r}")
+    return sel + (tail @ effective.T + bias.float())

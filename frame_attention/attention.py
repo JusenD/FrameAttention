@@ -184,13 +184,17 @@ def merge_projection(projection):
 
 
 def frame_attention(q, k, v, pattern, prior, projection, *, num_frames, topk, sink_mask,
-                    sink_budget=0, split_precision=None):
+                    sink_budget=0, split_precision=None, gate_type="projection", hidden_states=None):
     """Frame Attention over q, k, v laid out as [batch, heads, frames * regions * region_len, dim].
 
     `pattern` comes from `prepare_pattern`, `prior` is the region prior, and `projection` is
     either (weight, bias) or (weight, bias, lora_down, lora_up, lora_scale); see
     `merge_projection`. `topk` counts selected regions per query block and `sink_budget` reserves
     slots in the first key frame for heads flagged in `sink_mask`.
+
+    By default, add the projected tail to the selected output. With `gate_type="sigmoid"`,
+    project `hidden_states` [batch, tokens, hidden_dim] to one logit per head and token.
+    Its sigmoid weights the selected output, and the complement weights the normalized tail.
 
     `split_precision` controls the two matmuls that consume a normalized probability or an
     already-approximate tail: the exact branch's probability-value product and the tail
@@ -209,7 +213,7 @@ def frame_attention(q, k, v, pattern, prior, projection, *, num_frames, topk, si
     if q.ndim != 4 or q.shape != k.shape or q.shape != v.shape:
         raise ValueError(f"q, k and v must share one [batch, heads, sequence, dim] shape; got "
                          f"{tuple(q.shape)}, {tuple(k.shape)}, {tuple(v.shape)}")
-    _, q_heads, length, dim = q.shape
+    batch, q_heads, length, dim = q.shape
     if any(x.dtype != torch.bfloat16 or not x.is_cuda or x.device != q.device for x in (q, k, v)):
         raise ValueError("q, k and v must be BF16 CUDA tensors on one device")
     if not 1 <= dim <= HEAD_DIM_LIMIT:
@@ -233,14 +237,28 @@ def frame_attention(q, k, v, pattern, prior, projection, *, num_frames, topk, si
            for x in (normal, edge, prior)):
         raise ValueError("prepared pattern and prior must be frozen FP32 tensors on q's device")
 
+    if gate_type == "projection":
+        if hidden_states is not None:
+            raise ValueError("hidden_states requires gate_type='sigmoid'")
+        shape = (dim, dim)
+    elif gate_type == "sigmoid":
+        if (hidden_states is None or hidden_states.ndim != 3
+                or hidden_states.shape[:2] != (batch, length) or hidden_states.size(-1) == 0):
+            raise ValueError(f"hidden_states must have shape [{batch}, {length}, hidden_dim]")
+        if hidden_states.device != q.device or hidden_states.dtype not in (torch.bfloat16, torch.float32):
+            raise ValueError("hidden_states must be BF16 or FP32 on q's device")
+        shape = (heads, hidden_states.size(-1))
+    else:
+        raise ValueError("gate_type must be 'projection' or 'sigmoid'")
+
     weight, bias = merge_projection(projection)
-    if split_precision is None:
-        split_precision = torch.is_grad_enabled() and any(
-            x.requires_grad for x in (q, k, v, weight, bias))
-    if weight.shape != (dim, dim) or bias.shape != (dim,):
-        raise ValueError(f"projection must have weight shape {(dim, dim)} and bias shape {(dim,)}")
+    if weight.shape != shape or bias.shape != shape[:1]:
+        raise ValueError(f"projection must have weight shape {shape} and bias shape {shape[:1]}")
     if weight.device != q.device or bias.device != q.device:
         raise ValueError("projection weight and bias must be on the same device as q")
+    if split_precision is None:
+        split_precision = torch.is_grad_enabled() and any(
+            x is not None and x.requires_grad for x in (q, k, v, weight, bias, hidden_states))
 
     indices, mass = FrameRouting.apply(q, k, num_frames, spatial, regions, topk, sink_mask,
                                        sink_budget)
@@ -248,4 +266,10 @@ def frame_attention(q, k, v, pattern, prior, projection, *, num_frames, topk, si
                                                       spatial, regions)
     selected = SelectedAttention.apply(q, k, v, indices, num_frames, spatial, regions,
                                        split_precision)
+    if gate_type == "sigmoid":
+        with torch.autocast("cuda", enabled=False):
+            logits = torch.nn.functional.linear(hidden_states.float(), weight.float(), bias.float())
+            gate = logits.sigmoid().transpose(1, 2).unsqueeze(-1)
+            tail = numerator / denominator.clamp_min(1e-6).unsqueeze(-1)
+            return torch.lerp(tail, selected, gate).to(q.dtype)
     return TailProjection.apply(numerator, denominator, weight, bias, selected, split_precision)

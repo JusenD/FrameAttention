@@ -1,4 +1,4 @@
-"""Check the training output and all seven gradients against FP32 PyTorch autograd.
+"""Check training outputs and gradients against FP32 PyTorch autograd.
 
 python -m tests.test_backward
 python -m tests.test_backward --one-case spatial-715
@@ -127,8 +127,45 @@ def test_backward():
     run_cases(CASES)
 
 
+def test_sigmoid():
+    from frame_attention import frame_attention, prepare_pattern
+
+    torch.backends.cuda.matmul.allow_tf32 = False
+    c = make_case(batch=2, region_len=65, sink_budget=1, seed=7)
+    check_routes(c)
+    q, k, v = c["q"], c["k"], c["v"]
+    b, h, n, d = q.shape
+    rng = torch.Generator(device=q.device).manual_seed(19)
+    hidden = torch.randn(b, n, 96, device=q.device, generator=rng, dtype=q.dtype)
+    weight = torch.randn(h, 96, device=q.device, generator=rng) / 96**0.5
+    bias = torch.randn(h, device=q.device, generator=rng)
+    grad = torch.randn(b, n, h, d, device=q.device, generator=rng, dtype=q.dtype).transpose(1, 2)
+    options = dict(num_frames=c["num_frames"], topk=c["topk"], sink_mask=c["sink_mask"],
+                   sink_budget=c["sink_budget"], gate_type="sigmoid")
+    inputs = (q, k, v, hidden, weight, bias)
+    for x in inputs:
+        x.requires_grad_()
+    pattern = prepare_pattern(c["pattern"], c["prior"])
+    with torch.autocast("cuda", dtype=torch.bfloat16):
+        out = frame_attention(q, k, v, pattern, c["prior"], (weight, bias),
+                              hidden_states=hidden, **options)
+    assert out.dtype == q.dtype
+    got = torch.autograd.grad(out, inputs, grad)
+
+    leaves = [x.detach().float().requires_grad_() for x in inputs]
+    expected = ref.frame_attention_reference(*leaves[:3], c["pattern"], c["prior"], leaves[4:],
+                                            hidden_states=leaves[3], **options)
+    want = torch.autograd.grad(expected, leaves, grad.float())
+    check_relative_l2("sigmoid output", out, expected)
+    for name, actual, target in zip(("dq", "dk", "dv", "dh", "dW", "db"), got, want):
+        check_relative_l2(f"sigmoid {name}", actual, target)
+    print("Passed sigmoid output and gradient checks.")
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--one-case", choices=CASES)
     args = parser.parse_args()
     run_cases([args.one_case] if args.one_case else CASES)
+    if args.one_case is None:
+        test_sigmoid()
